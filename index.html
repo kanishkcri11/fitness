@@ -567,11 +567,6 @@
         <button class="sug-btn" type="button" data-q="How should I adjust calories after 2 weeks?">Adjusting calories</button>
         <button class="sug-btn" type="button" data-q="Give me a quick protein swap">Protein swap</button>
       </div>
-      <div style="display:flex;gap:6px;align-items:center;padding:6px 12px;background:var(--card);border-top:1px solid var(--line);">
-        <input id="byok-key" type="password" placeholder="Paste Gemini API key (saved locally)" autocomplete="off" style="flex:1;min-height:34px;padding:5px 10px;font-size:12.5px;border-radius:8px;">
-        <button id="byok-save" class="icon-btn" type="button">Save key</button>
-        <button id="byok-clear" class="icon-btn" type="button">Clear</button>
-      </div>
       <div id="photo-bar" class="photo-bar" hidden><img id="photo-preview" alt="Selected photo"><button id="photo-remove" class="icon-btn" type="button">Remove</button></div>
       <form id="chat-form" class="chat-form">
         <input id="photo-input" type="file" accept="image/*" hidden>
@@ -585,8 +580,7 @@
 
 <script>
 (() => {
-  const KEY_STORAGE = "uf_gemini_key_v1";
-  const getApiKey = () => (sessionStorage.getItem(KEY_STORAGE) || localStorage.getItem(KEY_STORAGE) || "").trim();
+  const GEMINI_API_KEY = "AQ.Ab8RN6IvTSovaBalXmpvvIEiMzcf0zoI8U9OLNWMa63KBm-VUA"; // <-- PASTE YOUR NEW GEMINI KEY BETWEEN THE QUOTES
 
   const USERS_KEY = "uf_users_v1";
   const SESSION_KEY = "uf_session_v1";
@@ -610,6 +604,7 @@
       const buf = await crypto.subtle.digest("SHA-256", enc);
       return "sha256:" + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
     }
+    // Fallback if opened in a restricted non-secure context
     let h = 2166136261;
     for (let i = 0; i < payload.length; i++) { h ^= payload.charCodeAt(i); h = Math.imul(h, 16777619); }
     return "fnv:" + (h >>> 0).toString(16);
@@ -670,7 +665,7 @@
   let currentUser = null;
   let chatState = defaultChatState();
   let isSending = false;
-  let photo = null;
+  let photo = null; // { full, thumb } as JPEG data URLs
 
   function shrink(img, max) {
     const k = Math.min(1, max / Math.max(img.width, img.height));
@@ -849,6 +844,7 @@
     } else { $("bf-empty").hidden = false; $("bf-out").hidden = true; }
   }
 
+  // id: [name, unit ("" = pieces), kcal, protein, carbs, fat (per piece or 100g), type, min, max, step, tags]
   const FOOD = {
     dosa:["Dosa","",105,3,21,1,"v",2,5,1], idli:["Idli","",60,2,12,0.3,"v",3,8,1], chap:["Chapati","",100,3,19,1.5,"v",2,6,1,"wheat roti"],
     bread:["Brown bread slice","",75,3,14,1,"v",2,6,1,"wheat"], rice:["Cooked rice","g",130,2.7,28,0.3,"v",100,400,25], curdrice:["Curd rice","g",105,3,17,2.5,"v",150,450,25,"dairy milk"],
@@ -859,6 +855,7 @@
     sambar:["Sambar","g",65,3,9,2,"v",150,200,50,"dal lentil"], veg:["Vegetable poriyal / sabzi","g",70,2,8,3,"v",100,150,50], salad:["Cucumber-carrot salad","g",30,1,6,0,"v",100,150,50],
     banana:["Banana","",105,1,27,0.3,"v",1,2,1,"fruit"], apple:["Apple","",95,0.5,25,0.3,"v",1,1,1,"fruit"], roast:["Roasted chana","g",370,20,60,6,"v",20,50,10], nuts:["Peanuts","g",570,26,16,49,"v",10,30,5,"peanut nuts groundnut"]
   };
+  // Each option: staple, protein, side(s). The first one the person can eat is used.
   const MENU = {
     "South Indian": { B:["dosa egg sambar","idli egg sambar","dosa sambar curd","idli sambar milk","upma milk"], L:["rice chicken sambar veg","rice fish sambar veg","rice egg sambar veg","rice soya sambar veg","curdrice chana veg"], D:["curdrice chicken veg","curdrice egg veg","chap paneer veg","dosa dal sambar","rice dal veg"] },
     "North Indian": { B:["poha egg curd","bread egg milk","poha milk","upma curd"], L:["rice chicken dal salad","chap chicken veg curd","chap paneer dal salad","rice chana curd salad"], D:["chap chicken veg","chap egg veg","chap paneer veg","chap soya dal","rice chana salad"] },
@@ -922,6 +919,7 @@
     $("diet-empty").hidden = true; $("diet-out").hidden = false; $("copy").disabled = false;
   }
 
+  // Exercises per place. Each list: two days' worth (A then B).
   const EX = {
     gym: {
       push:["Barbell Bench Press|Overhead Press|Incline Dumbbell Press|Cable Fly|Triceps Pushdown","Incline Barbell Press|Seated Dumbbell Press|Chest Press Machine|Lateral Raise|Skull Crusher"],
@@ -971,14 +969,15 @@
     if (/(target|calorie|tdee)/.test(lower)) return $("tdee").textContent ? `Maintenance: ${$("tdee").textContent} kcal · Cut: ${$("cut").textContent} kcal.` : "Fill Body Stats first.";
     if (/(overload|prog|weig|plateau|stuck)/.test(lower)) return "Add 1 rep before adding weight, keep 1–2 reps in reserve, hit ~1.6 g/kg protein, and deload if joints ache.";
     if (/(swap|protein)/.test(lower)) return "~25g protein swaps: 120g chicken breast, 4 whole eggs, or ~180–200g paneer/tofu.";
-    if (/why|same/.test(lower)) return prevBot.includes("1.6 g/kg") ? "Offline fallback was used because no API key is saved." : "Check sleep, recovery, and weekly scale averages.";
-    return "Offline coach active. Paste your Gemini API key above and click Save key to go online.";
+    if (/why|same/.test(lower)) return prevBot.includes("1.6 g/kg") ? "Offline fallback was used because no API key is set in the code." : "Check sleep, recovery, and weekly scale averages.";
+    return "Offline coach active. Ask about targets, swaps, or plateaus—or add a Gemini API key in the code.";
   }
 
   async function askCoach(q, thread, image) {
-    const key = getApiKey();
-    if (!key) return image ? "Photos need online mode. Paste your Gemini API key above and click Save key." : offlineCoachReply(q, thread.messages);
+    const key = GEMINI_API_KEY.trim();
+    if (!key) return image ? "Photos need online mode. Add your Gemini API key in the code." : offlineCoachReply(q, thread.messages);
 
+    // Earlier messages only (leaves out the new question and "Thinking...")
     const contents = thread.messages.slice(0, -2).slice(-10)
       .map((m) => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.text }] }));
     const parts = [{ text: q }];
@@ -1137,23 +1136,6 @@
     t.messages = t.messages.slice(-80); t.updatedAt = Date.now();
     isSending = false; $("chat-send").disabled = false; renderChat(); saveProfile();
   });
-
-  // BYOK key controls (stored only in this browser, never in GitHub)
-  if ($("byok-key")) {
-    $("byok-key").value = getApiKey();
-    $("byok-save").addEventListener("click", () => {
-      const k = $("byok-key").value.trim();
-      if (!k) return;
-      localStorage.setItem(KEY_STORAGE, k);
-      $("byok-save").textContent = "Saved!";
-      setTimeout(() => { $("byok-save").textContent = "Save key"; }, 1200);
-    });
-    $("byok-clear").addEventListener("click", () => {
-      localStorage.removeItem(KEY_STORAGE);
-      sessionStorage.removeItem(KEY_STORAGE);
-      $("byok-key").value = "";
-    });
-  }
 
   renderNotifications();
 })();
